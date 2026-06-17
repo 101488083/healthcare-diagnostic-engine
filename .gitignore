@@ -1,0 +1,11 @@
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+data/chroma/
+.env
+*.key
+.DS_Store
+.vscode/
+.idea/

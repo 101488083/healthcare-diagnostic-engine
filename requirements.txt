@@ -1,0 +1,9 @@
+# Stage 2 - local embeddings + vector store
+sentence-transformers>=2.7.0
+chromadb>=0.5.0
+
+# Stage 3 - diagnostic reasoning agent (NVIDIA NIM via OpenAI-compatible client)
+openai>=1.40.0
+
+# Stage 4/5 - web interface
+streamlit>=1.36.0

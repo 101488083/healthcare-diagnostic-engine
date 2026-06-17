@@ -1,0 +1,2252 @@
+[
+  {
+    "ticket_id": "TKT-0145",
+    "problem_description": "Generating the census report fails for large sites - it just times out. Same report works for small sites.",
+    "log_snippet": "2026-03-18 16:14:26 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-02-23 01:35:37 WARN  report.engine - result set ~192k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2026-03-23"
+  },
+  {
+    "ticket_id": "TKT-0004",
+    "problem_description": "Users at Bayview Care Centre keep getting logged out after a few minutes and have to sign in again. It started this morning and is affecting the whole nursing station. The error mentions an expired token.",
+    "log_snippet": "2026-03-20 21:56:34 WARN  oidc.validate - JWT validation failed: token is expired\n2026-02-24 03:18:27 ERROR oauth.refresh - refresh attempt failed, no valid refresh_token in store\n2026-03-26 00:46:56 INFO  session.mgr - forcing re-auth",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-04-15"
+  },
+  {
+    "ticket_id": "TKT-0103",
+    "problem_description": "The CareBridge HIE integration is throwing 500 Internal Server Error on roughly half of requests. Retrying sometimes works, suggesting it's on their side.",
+    "log_snippet": "2026-01-18 16:57:18 ERROR api.client - CareBridge HIE returned HTTP 500 Internal Server Error for POST /v2/results\n2026-03-14 06:40:35 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-07"
+  },
+  {
+    "ticket_id": "TKT-0109",
+    "problem_description": "We stopped receiving event updates from RxGateway. Investigation shows the incoming webhooks fail our HMAC signature check, so they're discarded.",
+    "log_snippet": "2026-01-19 07:09:06 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-04-17 12:55:39 ERROR webhook.handler - rejecting event evt_30932 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-10-02"
+  },
+  {
+    "ticket_id": "TKT-0080",
+    "problem_description": "Certain save operations randomly fail with a database error and the user has to retry. It seems to happen when two people edit related records at the same time.",
+    "log_snippet": "2026-04-14 04:02:18 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-05-10 22:30:28 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-01-21"
+  },
+  {
+    "ticket_id": "TKT-0014",
+    "problem_description": "After the customer updated their ADFS server, no one can log in via SSO. The browser shows a SAML response error and we never reach the dashboard.",
+    "log_snippet": "2026-01-19 09:25:35 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-05-20 09:13:27 DEBUG Saml2 - SP time 2026-02-26 14:28:28 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-04-23"
+  },
+  {
+    "ticket_id": "TKT-0039",
+    "problem_description": "We're getting HL7 parse failures since EHR-Connect changed their interface. Messages are rejected at the very first segment and nothing downstream gets created.",
+    "log_snippet": "2026-01-17 22:31:07 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-05-10 22:10:19 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-02-04"
+  },
+  {
+    "ticket_id": "TKT-0135",
+    "problem_description": "We can't complete the secure handshake with EHR-Connect - it looks like there's no common cipher suite between us.",
+    "log_snippet": "2026-02-12 21:52:13 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-03-12 16:28:33 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-02-23"
+  },
+  {
+    "ticket_id": "TKT-0081",
+    "problem_description": "Certain save operations randomly fail with a database error and the user has to retry. It seems to happen when two people edit related records at the same time.",
+    "log_snippet": "2026-02-27 08:13:53 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-04-13 23:38:33 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-08-23"
+  },
+  {
+    "ticket_id": "TKT-0025",
+    "problem_description": "Staff at Sunrise Senior Living are not receiving the MFA push notification on their phones, so they can't complete login. Some users get it after a long delay, most get nothing at all.",
+    "log_snippet": "2026-02-22 00:05:18 ERROR MfaService - challenge expired before verification; push provider latency high\n2026-05-21 22:15:19 INFO  MfaService - falling back to denied state",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-04-28"
+  },
+  {
+    "ticket_id": "TKT-0072",
+    "problem_description": "Reports and chart loads start failing with connection timeouts when many users are on at once. The SQL Server itself looks healthy, but the app can't get a connection.",
+    "log_snippet": "2026-03-19 21:09:58 ERROR data.pool - Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool\n2026-04-14 20:44:42 WARN  data.pool - active=100 idle=0 max=100; pool exhausted",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-01-08"
+  },
+  {
+    "ticket_id": "TKT-0089",
+    "problem_description": "After a server maintenance window, the Lakeshore Manor environment can't connect to its database at all. The app shows a login failed error for the service account.",
+    "log_snippet": "2026-03-11 20:12:18 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-01-21 20:21:17 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-01-22"
+  },
+  {
+    "ticket_id": "TKT-0149",
+    "problem_description": "Generating the census report fails for large sites - it just times out. Same report works for small sites.",
+    "log_snippet": "2026-01-18 23:53:12 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-05-11 12:43:38 WARN  report.engine - result set ~68k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-05-12"
+  },
+  {
+    "ticket_id": "TKT-0011",
+    "problem_description": "Clinicians report that the app suddenly says their session is invalid mid-charting. They log back in and it happens again 30-40 minutes later. Very disruptive during med pass.",
+    "log_snippet": "2026-02-15 19:47:09 WARN  oidc.validate - JWT validation failed: token is expired\n2026-01-15 05:56:26 ERROR oauth.refresh - refresh attempt failed, no valid refresh_token in store\n2026-04-17 23:59:21 INFO  session.mgr - forcing re-auth",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-10-25"
+  },
+  {
+    "ticket_id": "TKT-0058",
+    "problem_description": "The HL7 connection to ClaimRoute keeps dropping. Messages queue up and then a batch fails when the link goes down. The interface reconnects but we lose throughput.",
+    "log_snippet": "2026-02-27 23:47:23 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-05-20 01:37:35 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-03-23 21:07:26 INFO  mllp.listener - reconnecting to 232.0.0.236:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2024-12-23"
+  },
+  {
+    "ticket_id": "TKT-0124",
+    "problem_description": "TLS negotiation fails with RxGateway. We require TLS 1.2+ now and their endpoint seems to only offer older protocols.",
+    "log_snippet": "2026-05-18 15:13:12 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-02-13 17:44:17 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-07-04"
+  },
+  {
+    "ticket_id": "TKT-0060",
+    "problem_description": "Our MLLP listener for the lab feed disconnects every few minutes. We see connection reset errors and messages piling up in the outbound queue.",
+    "log_snippet": "2026-05-27 17:49:52 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-03-10 00:38:59 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-03-20 05:17:44 INFO  mllp.listener - reconnecting to 99.0.0.3:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-05-05"
+  },
+  {
+    "ticket_id": "TKT-0074",
+    "problem_description": "Reports and chart loads start failing with connection timeouts when many users are on at once. The SQL Server itself looks healthy, but the app can't get a connection.",
+    "log_snippet": "2026-04-21 23:28:02 ERROR SqlClient - connection pool limit reached (max 100), request queued then timed out after 30s\n2026-04-19 21:46:15 WARN  SqlClient - long-running query holding connection for 48s",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-06-28"
+  },
+  {
+    "ticket_id": "TKT-0040",
+    "problem_description": "Inbound HL7 messages from CareBridge HIE are failing to process. The interface engine logs a parse error on the MSH segment and the messages land in the error queue instead of creating records.",
+    "log_snippet": "2026-02-25 14:07:41 ERROR hl7.parser - MSH segment malformed: expected field separator '|' at position 4, got '^'\n2026-03-23 22:18:32 ERROR hl7.router - message MSG00417 moved to error queue",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-01-11"
+  },
+  {
+    "ticket_id": "TKT-0050",
+    "problem_description": "HL7 results from VitalsSync are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-03-23 20:52:29 ERROR HL7Engine - PID-3 (patient identifier list) missing; cannot match resident\n2026-01-19 03:08:02 INFO  HL7Engine - message parked for manual review",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-02-27"
+  },
+  {
+    "ticket_id": "TKT-0051",
+    "problem_description": "HL7 results from LabLink are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-02-23 18:47:46 ERROR HL7Engine - PID-3 (patient identifier list) missing; cannot match resident\n2026-04-23 20:06:53 INFO  HL7Engine - message parked for manual review",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2024-12-04"
+  },
+  {
+    "ticket_id": "TKT-0055",
+    "problem_description": "Lab interface is dropping certain messages - the log says a required PID field is empty so the message can't be matched to a resident.",
+    "log_snippet": "2026-01-26 16:14:39 ERROR hl7.validate - required field AL1-3 (allergen code) is empty; failing validation\n2026-01-11 09:29:41 WARN  hl7.router - message held, not posted to chart",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-09-26"
+  },
+  {
+    "ticket_id": "TKT-0021",
+    "problem_description": "Multi-factor authentication is failing - the second-factor push doesn't show up. A few staff can use the backup code but most are locked out at the MFA step.",
+    "log_snippet": "2026-04-18 03:36:13 WARN  mfa.push - push delivery to device returned status=pending, no ACK after 60s\n2026-05-13 11:10:38 ERROR mfa.flow - second factor timeout, denying authentication",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-01-17"
+  },
+  {
+    "ticket_id": "TKT-0116",
+    "problem_description": "We stopped receiving event updates from MedDispense. Investigation shows the incoming webhooks fail our HMAC signature check, so they're discarded.",
+    "log_snippet": "2026-03-28 19:47:53 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-05-27 10:32:53 ERROR webhook.handler - rejecting event evt_74205 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-03"
+  },
+  {
+    "ticket_id": "TKT-0140",
+    "problem_description": "A certain page throws an error and won't load for a subset of residents. The page is blank with a generic error message.",
+    "log_snippet": "2026-05-14 02:43:42 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-01-15 20:55:22 ERROR web.render - failed to render page for residentId=9802",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-12-08"
+  },
+  {
+    "ticket_id": "TKT-0042",
+    "problem_description": "Inbound HL7 messages from VitalsSync are failing to process. The interface engine logs a parse error on the MSH segment and the messages land in the error queue instead of creating records.",
+    "log_snippet": "2026-04-17 22:15:36 ERROR hl7.parser - MSH segment malformed: expected field separator '|' at position 4, got '^'\n2026-04-22 13:02:20 ERROR hl7.router - message MSG00417 moved to error queue",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-01-25"
+  },
+  {
+    "ticket_id": "TKT-0119",
+    "problem_description": "Our connection to CareBridge HIE broke this morning with a certificate error. Nothing changed on our end - it just started failing the TLS handshake.",
+    "log_snippet": "2026-02-23 14:20:26 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-05-25 22:13:26 ERROR api.client - SSL handshake aborted with CareBridge HIE endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-01-03"
+  },
+  {
+    "ticket_id": "TKT-0037",
+    "problem_description": "We're onboarding a customer to OpenID login and getting an 'invalid redirect URI' error. Auth at the IdP succeeds but the callback is rejected.",
+    "log_snippet": "2026-04-27 22:31:18 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-03-18 01:29:05 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-09-28"
+  },
+  {
+    "ticket_id": "TKT-0066",
+    "problem_description": "We're seeing intermittent 'timeout expired' errors from the database under load. It recovers on its own after a few minutes but recurs at peak times.",
+    "log_snippet": "2026-05-12 13:37:25 ERROR SqlClient - connection pool limit reached (max 100), request queued then timed out after 30s\n2026-03-17 12:55:19 WARN  SqlClient - long-running query holding connection for 48s",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-04-22"
+  },
+  {
+    "ticket_id": "TKT-0052",
+    "problem_description": "HL7 results from VitalsSync are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-03-13 14:28:15 ERROR hl7.validate - required field AL1-3 (allergen code) is empty; failing validation\n2026-03-11 21:23:34 WARN  hl7.router - message held, not posted to chart",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-10-08"
+  },
+  {
+    "ticket_id": "TKT-0015",
+    "problem_description": "After the customer updated their ADFS server, no one can log in via SSO. The browser shows a SAML response error and we never reach the dashboard.",
+    "log_snippet": "2026-02-10 07:51:12 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-05-12 01:15:30 DEBUG Saml2 - SP time 2026-05-16 14:26:56 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-03-22"
+  },
+  {
+    "ticket_id": "TKT-0076",
+    "problem_description": "We get intermittent 'transaction was deadlocked' errors when staff update care plans simultaneously. Retrying usually works but it's confusing for users.",
+    "log_snippet": "2026-02-16 16:33:26 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-03-11 19:08:55 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-03-08"
+  },
+  {
+    "ticket_id": "TKT-0099",
+    "problem_description": "Our integration with CareBridge HIE is failing during nightly sync. A lot of requests come back with a 429 error and the sync finishes incomplete.",
+    "log_snippet": "2026-02-25 06:50:08 WARN  api.client - CareBridge HIE responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-05-21 00:23:35 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2026-02-22"
+  },
+  {
+    "ticket_id": "TKT-0122",
+    "problem_description": "Integration calls are failing with an SSL certificate error. It looks like the remote certificate is no longer valid.",
+    "log_snippet": "2026-04-20 22:13:44 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-03-19 15:22:35 ERROR api.client - SSL handshake aborted with RxGateway endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-03-05"
+  },
+  {
+    "ticket_id": "TKT-0107",
+    "problem_description": "We're getting intermittent 500 responses from a partner endpoint. The payloads are valid and the same request succeeds minutes later.",
+    "log_snippet": "2026-04-25 01:10:28 ERROR api.client - LabLink returned HTTP 500 Internal Server Error for POST /v2/results\n2026-05-14 14:13:21 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-17"
+  },
+  {
+    "ticket_id": "TKT-0110",
+    "problem_description": "Webhooks from VitalsSync are being rejected by our endpoint. They say they're sending them, but our system logs a signature verification failure and ignores the events.",
+    "log_snippet": "2026-04-25 05:31:32 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-01-22 09:31:01 ERROR webhook.handler - rejecting event evt_76249 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2026-02-12"
+  },
+  {
+    "ticket_id": "TKT-0023",
+    "problem_description": "Multi-factor authentication is failing - the second-factor push doesn't show up. A few staff can use the backup code but most are locked out at the MFA step.",
+    "log_snippet": "2026-05-18 15:29:27 ERROR MfaService - challenge expired before verification; push provider latency high\n2026-01-18 10:54:15 INFO  MfaService - falling back to denied state",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-07-08"
+  },
+  {
+    "ticket_id": "TKT-0017",
+    "problem_description": "SAML assertion is being rejected. The customer's IT says nothing changed on their side but logins started failing this afternoon for everyone using single sign-on.",
+    "log_snippet": "2026-02-18 15:28:16 ERROR saml.consumer - SAML assertion rejected: NotOnOrAfter condition not met (assertion expired)\n2026-02-18 16:31:40 WARN  saml.consumer - IdP timestamp skew detected: 312s ahead of SP clock",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-01-05"
+  },
+  {
+    "ticket_id": "TKT-0106",
+    "problem_description": "We're getting intermittent 500 responses from a partner endpoint. The payloads are valid and the same request succeeds minutes later.",
+    "log_snippet": "2026-03-25 17:18:41 ERROR api.client - EHR-Connect returned HTTP 500 Internal Server Error for POST /v2/results\n2026-04-19 07:51:51 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2026-02-08"
+  },
+  {
+    "ticket_id": "TKT-0013",
+    "problem_description": "SAML assertion is being rejected. The customer's IT says nothing changed on their side but logins started failing this afternoon for everyone using single sign-on.",
+    "log_snippet": "2026-05-16 16:59:51 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-03-20 11:27:04 DEBUG Saml2 - SP time 2026-03-26 21:54:07 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-12-24"
+  },
+  {
+    "ticket_id": "TKT-0016",
+    "problem_description": "SSO login to PointClickCare fails for Willowbrook Residence with a SAML error. Users get bounced back to the login page after authenticating at their identity provider. Worked fine last week.",
+    "log_snippet": "2026-01-24 01:35:15 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-05-27 04:51:29 DEBUG Saml2 - SP time 2026-04-26 19:20:48 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-01-31"
+  },
+  {
+    "ticket_id": "TKT-0136",
+    "problem_description": "Opening the care plan for some residents crashes the page. It seems tied to records that are missing some optional data.",
+    "log_snippet": "2026-05-14 16:12:36 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-05-24 05:20:54 ERROR web.render - failed to render page for residentId=2904",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-05-30"
+  },
+  {
+    "ticket_id": "TKT-0056",
+    "problem_description": "HL7 results from MedDispense are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-05-27 04:17:39 ERROR hl7.validate - required field AL1-3 (allergen code) is empty; failing validation\n2026-05-26 22:20:24 WARN  hl7.router - message held, not posted to chart",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-01-15"
+  },
+  {
+    "ticket_id": "TKT-0104",
+    "problem_description": "We're getting intermittent 500 responses from a partner endpoint. The payloads are valid and the same request succeeds minutes later.",
+    "log_snippet": "2026-05-14 20:10:37 ERROR api.client - LabLink returned HTTP 500 Internal Server Error for POST /v2/results\n2026-05-20 05:42:39 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2024-12-13"
+  },
+  {
+    "ticket_id": "TKT-0078",
+    "problem_description": "Saving an assessment occasionally fails with a deadlock error during busy periods. No data loss but the operation has to be repeated.",
+    "log_snippet": "2026-01-17 04:53:27 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-01-23 14:56:22 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2024-12-25"
+  },
+  {
+    "ticket_id": "TKT-0012",
+    "problem_description": "SSO login to PointClickCare fails for Lakeshore Manor with a SAML error. Users get bounced back to the login page after authenticating at their identity provider. Worked fine last week.",
+    "log_snippet": "2026-04-27 11:41:32 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-03-15 10:01:07 DEBUG Saml2 - SP time 2026-01-23 18:16:02 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-09-18"
+  },
+  {
+    "ticket_id": "TKT-0094",
+    "problem_description": "Our integration with EHR-Connect is failing during nightly sync. A lot of requests come back with a 429 error and the sync finishes incomplete.",
+    "log_snippet": "2026-03-21 04:04:15 WARN  api.client - EHR-Connect responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-05-14 12:36:02 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2026-02-04"
+  },
+  {
+    "ticket_id": "TKT-0097",
+    "problem_description": "Partner API calls to RxGateway are getting rate limited. Most calls during the bulk export fail with HTTP 429 and we end up missing data.",
+    "log_snippet": "2026-02-12 15:12:07 WARN  api.client - RxGateway responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-04-12 14:11:57 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-24"
+  },
+  {
+    "ticket_id": "TKT-0045",
+    "problem_description": "Inbound HL7 messages from ClaimRoute are failing to process. The interface engine logs a parse error on the MSH segment and the messages land in the error queue instead of creating records.",
+    "log_snippet": "2026-04-28 19:43:15 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-03-24 04:14:29 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2024-11-10"
+  },
+  {
+    "ticket_id": "TKT-0096",
+    "problem_description": "Our integration with LabLink is failing during nightly sync. A lot of requests come back with a 429 error and the sync finishes incomplete.",
+    "log_snippet": "2026-05-22 23:11:31 WARN  api.client - LabLink responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-03-24 17:07:16 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-06-08"
+  },
+  {
+    "ticket_id": "TKT-0057",
+    "problem_description": "HL7 results from EHR-Connect are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-04-22 13:21:52 ERROR hl7.validate - required field AL1-3 (allergen code) is empty; failing validation\n2026-03-23 13:46:06 WARN  hl7.router - message held, not posted to chart",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-02-04"
+  },
+  {
+    "ticket_id": "TKT-0117",
+    "problem_description": "Webhooks from EHR-Connect are being rejected by our endpoint. They say they're sending them, but our system logs a signature verification failure and ignores the events.",
+    "log_snippet": "2026-01-23 11:21:43 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-01-25 18:19:50 ERROR webhook.handler - rejecting event evt_44803 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-06-22"
+  },
+  {
+    "ticket_id": "TKT-0061",
+    "problem_description": "Integration with the hospital ADT feed is unstable - the TCP/MLLP connection resets repeatedly and messages time out waiting for an ACK.",
+    "log_snippet": "2026-02-10 21:25:04 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-02-22 02:47:33 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-02-21 13:29:21 INFO  mllp.listener - reconnecting to 89.0.0.186:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-09-29"
+  },
+  {
+    "ticket_id": "TKT-0112",
+    "problem_description": "We stopped receiving event updates from LabLink. Investigation shows the incoming webhooks fail our HMAC signature check, so they're discarded.",
+    "log_snippet": "2026-03-22 04:56:16 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-01-28 11:02:25 ERROR webhook.handler - rejecting event evt_83638 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-05-19"
+  },
+  {
+    "ticket_id": "TKT-0047",
+    "problem_description": "Inbound HL7 messages from RxGateway are failing to process. The interface engine logs a parse error on the MSH segment and the messages land in the error queue instead of creating records.",
+    "log_snippet": "2026-01-28 21:25:17 ERROR hl7.parser - MSH segment malformed: expected field separator '|' at position 4, got '^'\n2026-01-25 21:49:47 ERROR hl7.router - message MSG00417 moved to error queue",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-02-08"
+  },
+  {
+    "ticket_id": "TKT-0115",
+    "problem_description": "Inbound webhook events are failing authentication. The signature header doesn't match what we compute, so the payloads are dropped.",
+    "log_snippet": "2026-05-24 10:51:30 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-05-14 04:38:57 ERROR webhook.handler - rejecting event evt_52987 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-23"
+  },
+  {
+    "ticket_id": "TKT-0101",
+    "problem_description": "The MedDispense integration is throwing 500 Internal Server Error on roughly half of requests. Retrying sometimes works, suggesting it's on their side.",
+    "log_snippet": "2026-04-26 20:04:28 ERROR api.client - MedDispense returned HTTP 500 Internal Server Error for POST /v2/results\n2026-05-28 11:08:56 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-05-06"
+  },
+  {
+    "ticket_id": "TKT-0069",
+    "problem_description": "Reports and chart loads start failing with connection timeouts when many users are on at once. The SQL Server itself looks healthy, but the app can't get a connection.",
+    "log_snippet": "2026-01-26 20:55:54 ERROR SqlClient - connection pool limit reached (max 100), request queued then timed out after 30s\n2026-05-11 12:29:37 WARN  SqlClient - long-running query holding connection for 48s",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-05-12"
+  },
+  {
+    "ticket_id": "TKT-0126",
+    "problem_description": "After a security hardening change, we can no longer connect to MedDispense. The handshake fails - it looks like a protocol version problem.",
+    "log_snippet": "2026-04-25 17:59:10 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-03-20 15:41:12 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-08-20"
+  },
+  {
+    "ticket_id": "TKT-0036",
+    "problem_description": "OIDC login is broken for one customer only. After the identity provider login, we get an error about the callback URL not being registered.",
+    "log_snippet": "2026-03-23 15:05:30 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-01-15 10:20:42 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-10-04"
+  },
+  {
+    "ticket_id": "TKT-0035",
+    "problem_description": "OIDC login is broken for one customer only. After the identity provider login, we get an error about the callback URL not being registered.",
+    "log_snippet": "2026-02-25 08:36:02 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-03-15 16:41:28 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-01-21"
+  },
+  {
+    "ticket_id": "TKT-0077",
+    "problem_description": "We get intermittent 'transaction was deadlocked' errors when staff update care plans simultaneously. Retrying usually works but it's confusing for users.",
+    "log_snippet": "2026-05-13 17:59:06 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-02-18 09:05:48 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-02-04"
+  },
+  {
+    "ticket_id": "TKT-0100",
+    "problem_description": "We're getting intermittent 500 responses from a partner endpoint. The payloads are valid and the same request succeeds minutes later.",
+    "log_snippet": "2026-04-25 02:04:19 ERROR api.client - MedDispense returned HTTP 500 Internal Server Error for POST /v2/results\n2026-04-28 16:26:49 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-01-15"
+  },
+  {
+    "ticket_id": "TKT-0085",
+    "problem_description": "Database connection is refused with a login error. The DB is up and other apps can reach it, but our service account is being rejected.",
+    "log_snippet": "2026-04-11 00:24:55 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-03-10 20:24:23 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-11-01"
+  },
+  {
+    "ticket_id": "TKT-0144",
+    "problem_description": "A large facility report times out and never finishes for customers with a lot of residents. Smaller customers can run the same report fine.",
+    "log_snippet": "2026-02-28 04:32:18 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-03-17 10:36:38 WARN  report.engine - result set ~127k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-03-27"
+  },
+  {
+    "ticket_id": "TKT-0133",
+    "problem_description": "We can't complete the secure handshake with RxGateway - it looks like there's no common cipher suite between us.",
+    "log_snippet": "2026-01-13 11:44:15 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-04-26 14:19:10 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-09-15"
+  },
+  {
+    "ticket_id": "TKT-0125",
+    "problem_description": "After a security hardening change, we can no longer connect to CareBridge HIE. The handshake fails - it looks like a protocol version problem.",
+    "log_snippet": "2026-02-17 21:57:33 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-03-25 01:06:26 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-02-11"
+  },
+  {
+    "ticket_id": "TKT-0091",
+    "problem_description": "Partner API calls to LabLink are getting rate limited. Most calls during the bulk export fail with HTTP 429 and we end up missing data.",
+    "log_snippet": "2026-05-15 13:05:27 WARN  api.client - LabLink responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-01-12 17:18:20 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-10-02"
+  },
+  {
+    "ticket_id": "TKT-0065",
+    "problem_description": "Our MLLP listener for the lab feed disconnects every few minutes. We see connection reset errors and messages piling up in the outbound queue.",
+    "log_snippet": "2026-01-24 23:02:27 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-05-23 02:55:20 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-04-19 18:25:45 INFO  mllp.listener - reconnecting to 39.0.0.105:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2024-11-22"
+  },
+  {
+    "ticket_id": "TKT-0028",
+    "problem_description": "MFA prompts are timing out. Users enter their password, wait for the push, and it never arrives. They are stuck at the verification screen.",
+    "log_snippet": "2026-01-18 14:21:11 WARN  mfa.push - push delivery to device returned status=pending, no ACK after 60s\n2026-01-22 15:07:52 ERROR mfa.flow - second factor timeout, denying authentication",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-03-02"
+  },
+  {
+    "ticket_id": "TKT-0002",
+    "problem_description": "We are seeing repeated 'token expired' messages when staff try to open resident records. Re-authenticating works briefly then fails again. Single sign-on is configured through their IdP.",
+    "log_snippet": "2026-03-15 14:40:53 ERROR TokenValidator - exp claim 1716240000 < current time; rejecting bearer token\n2026-03-12 11:22:13 DEBUG RefreshService - refresh_token grant_type returned HTTP 400 invalid_grant",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-04-25"
+  },
+  {
+    "ticket_id": "TKT-0108",
+    "problem_description": "We're getting intermittent 500 responses from a partner endpoint. The payloads are valid and the same request succeeds minutes later.",
+    "log_snippet": "2026-03-26 11:25:08 ERROR api.client - VitalsSync returned HTTP 500 Internal Server Error for POST /v2/results\n2026-02-24 17:06:20 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-03-06"
+  },
+  {
+    "ticket_id": "TKT-0009",
+    "problem_description": "We are seeing repeated 'token expired' messages when staff try to open resident records. Re-authenticating works briefly then fails again. Single sign-on is configured through their IdP.",
+    "log_snippet": "2026-05-19 09:10:28 ERROR TokenValidator - exp claim 1716240000 < current time; rejecting bearer token\n2026-05-10 19:51:41 DEBUG RefreshService - refresh_token grant_type returned HTTP 400 invalid_grant",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-09-03"
+  },
+  {
+    "ticket_id": "TKT-0105",
+    "problem_description": "Calls to PharmConnect started returning server errors this afternoon. Our requests look unchanged but we get a 500 back and the data doesn't sync.",
+    "log_snippet": "2026-05-18 01:41:49 ERROR api.client - PharmConnect returned HTTP 500 Internal Server Error for POST /v2/results\n2026-05-23 20:13:49 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2024-12-02"
+  },
+  {
+    "ticket_id": "TKT-0087",
+    "problem_description": "The application won't start - it reports that the SQL login failed for the service account. This began right after a password rotation.",
+    "log_snippet": "2026-04-25 20:11:53 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-02-12 20:11:51 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-02-12"
+  },
+  {
+    "ticket_id": "TKT-0148",
+    "problem_description": "The end-of-month report spins and then errors out for big customers. It looks like it's pulling too much data at once.",
+    "log_snippet": "2026-04-17 17:33:08 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-01-24 08:13:21 WARN  report.engine - result set ~144k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-02-03"
+  },
+  {
+    "ticket_id": "TKT-0001",
+    "problem_description": "Users at Bayview Care Centre keep getting logged out after a few minutes and have to sign in again. It started this morning and is affecting the whole nursing station. The error mentions an expired token.",
+    "log_snippet": "2026-02-14 23:17:15 ERROR auth.oauth - access_token expired at exp=1716240000, now=1716243600\n2026-05-12 23:06:43 WARN  auth.refresh - refresh_token request returned 400 invalid_grant\n2026-01-12 18:27:02 INFO  auth.session - terminating session for user nurse_jdoe",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-11-25"
+  },
+  {
+    "ticket_id": "TKT-0007",
+    "problem_description": "Users at Northgate Care keep getting logged out after a few minutes and have to sign in again. It started this morning and is affecting the whole nursing station. The error mentions an expired token.",
+    "log_snippet": "2026-04-17 13:11:17 WARN  oidc.validate - JWT validation failed: token is expired\n2026-05-13 02:28:51 ERROR oauth.refresh - refresh attempt failed, no valid refresh_token in store\n2026-01-12 01:41:34 INFO  session.mgr - forcing re-auth",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2024-11-03"
+  },
+  {
+    "ticket_id": "TKT-0010",
+    "problem_description": "Clinicians report that the app suddenly says their session is invalid mid-charting. They log back in and it happens again 30-40 minutes later. Very disruptive during med pass.",
+    "log_snippet": "2026-05-23 05:47:28 ERROR TokenValidator - exp claim 1716240000 < current time; rejecting bearer token\n2026-01-14 17:00:07 DEBUG RefreshService - refresh_token grant_type returned HTTP 400 invalid_grant",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2024-12-07"
+  },
+  {
+    "ticket_id": "TKT-0005",
+    "problem_description": "Users at Riverside Long-Term Care keep getting logged out after a few minutes and have to sign in again. It started this morning and is affecting the whole nursing station. The error mentions an expired token.",
+    "log_snippet": "2026-02-19 06:59:34 ERROR TokenValidator - exp claim 1716240000 < current time; rejecting bearer token\n2026-03-24 12:42:41 DEBUG RefreshService - refresh_token grant_type returned HTTP 400 invalid_grant",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-02-06"
+  },
+  {
+    "ticket_id": "TKT-0068",
+    "problem_description": "The application gets very slow and then throws errors during the morning rush. It looks like the database connections run out - users see timeouts opening resident charts around 8am.",
+    "log_snippet": "2026-05-28 20:31:29 ERROR data.pool - Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool\n2026-05-20 14:43:59 WARN  data.pool - active=100 idle=0 max=100; pool exhausted",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-10-27"
+  },
+  {
+    "ticket_id": "TKT-0008",
+    "problem_description": "We are seeing repeated 'token expired' messages when staff try to open resident records. Re-authenticating works briefly then fails again. Single sign-on is configured through their IdP.",
+    "log_snippet": "2026-04-26 01:03:37 WARN  oidc.validate - JWT validation failed: token is expired\n2026-05-12 16:10:03 ERROR oauth.refresh - refresh attempt failed, no valid refresh_token in store\n2026-01-17 05:04:38 INFO  session.mgr - forcing re-auth",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-04-20"
+  },
+  {
+    "ticket_id": "TKT-0086",
+    "problem_description": "The application won't start - it reports that the SQL login failed for the service account. This began right after a password rotation.",
+    "log_snippet": "2026-01-28 07:46:42 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-02-11 23:48:21 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-10-27"
+  },
+  {
+    "ticket_id": "TKT-0024",
+    "problem_description": "Multi-factor authentication is failing - the second-factor push doesn't show up. A few staff can use the backup code but most are locked out at the MFA step.",
+    "log_snippet": "2026-03-10 19:42:24 WARN  mfa.push - push delivery to device returned status=pending, no ACK after 60s\n2026-02-25 15:54:20 ERROR mfa.flow - second factor timeout, denying authentication",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-04-14"
+  },
+  {
+    "ticket_id": "TKT-0138",
+    "problem_description": "Opening the care plan for some residents crashes the page. It seems tied to records that are missing some optional data.",
+    "log_snippet": "2026-01-16 00:25:16 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-04-21 18:04:02 ERROR web.render - failed to render page for residentId=2044",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-01-01"
+  },
+  {
+    "ticket_id": "TKT-0070",
+    "problem_description": "We're seeing intermittent 'timeout expired' errors from the database under load. It recovers on its own after a few minutes but recurs at peak times.",
+    "log_snippet": "2026-02-11 19:30:32 ERROR data.pool - Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool\n2026-03-12 14:06:51 WARN  data.pool - active=100 idle=0 max=100; pool exhausted",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-11-08"
+  },
+  {
+    "ticket_id": "TKT-0018",
+    "problem_description": "After the customer updated their ADFS server, no one can log in via SSO. The browser shows a SAML response error and we never reach the dashboard.",
+    "log_snippet": "2026-05-22 22:01:54 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-03-22 15:00:22 DEBUG Saml2 - SP time 2026-05-17 13:34:47 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-06-13"
+  },
+  {
+    "ticket_id": "TKT-0090",
+    "problem_description": "Database connection is refused with a login error. The DB is up and other apps can reach it, but our service account is being rejected.",
+    "log_snippet": "2026-03-15 14:57:24 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-03-26 15:44:31 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-08-01"
+  },
+  {
+    "ticket_id": "TKT-0046",
+    "problem_description": "ADT feed from the hospital stopped posting to resident charts. The integration log shows the HL7 message can't be parsed - something about the MSH header being malformed.",
+    "log_snippet": "2026-02-22 14:54:19 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-04-28 15:06:15 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-08-30"
+  },
+  {
+    "ticket_id": "TKT-0022",
+    "problem_description": "Multi-factor authentication is failing - the second-factor push doesn't show up. A few staff can use the backup code but most are locked out at the MFA step.",
+    "log_snippet": "2026-03-13 20:15:06 WARN  mfa.push - push delivery to device returned status=pending, no ACK after 60s\n2026-03-27 18:50:02 ERROR mfa.flow - second factor timeout, denying authentication",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-01-18"
+  },
+  {
+    "ticket_id": "TKT-0059",
+    "problem_description": "Integration with the hospital ADT feed is unstable - the TCP/MLLP connection resets repeatedly and messages time out waiting for an ACK.",
+    "log_snippet": "2026-05-26 09:22:06 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-04-17 06:09:42 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-05-21 03:22:54 INFO  mllp.listener - reconnecting to 39.0.0.197:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-08-13"
+  },
+  {
+    "ticket_id": "TKT-0127",
+    "problem_description": "After a security hardening change, we can no longer connect to PharmConnect. The handshake fails - it looks like a protocol version problem.",
+    "log_snippet": "2026-05-11 20:36:14 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-02-11 05:26:56 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-12-12"
+  },
+  {
+    "ticket_id": "TKT-0143",
+    "problem_description": "Some users at Sunrise Senior Living get a blank screen / error when they open a specific resident's profile. Other residents open fine. It's reproducible for that one record.",
+    "log_snippet": "2026-04-11 03:38:02 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-04-24 07:47:02 ERROR web.render - failed to render page for residentId=4839",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-06-11"
+  },
+  {
+    "ticket_id": "TKT-0131",
+    "problem_description": "We can't complete the secure handshake with MedDispense - it looks like there's no common cipher suite between us.",
+    "log_snippet": "2026-04-26 20:57:25 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-01-15 10:05:25 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-03-24"
+  },
+  {
+    "ticket_id": "TKT-0147",
+    "problem_description": "A large facility report times out and never finishes for customers with a lot of residents. Smaller customers can run the same report fine.",
+    "log_snippet": "2026-02-19 17:30:15 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-04-11 22:09:51 WARN  report.engine - result set ~193k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-12-28"
+  },
+  {
+    "ticket_id": "TKT-0033",
+    "problem_description": "We're onboarding a customer to OpenID login and getting an 'invalid redirect URI' error. Auth at the IdP succeeds but the callback is rejected.",
+    "log_snippet": "2026-03-22 03:29:44 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-04-24 08:32:34 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-01-22"
+  },
+  {
+    "ticket_id": "TKT-0044",
+    "problem_description": "We're getting HL7 parse failures since PharmConnect changed their interface. Messages are rejected at the very first segment and nothing downstream gets created.",
+    "log_snippet": "2026-03-10 14:10:44 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-01-19 01:20:50 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-11-19"
+  },
+  {
+    "ticket_id": "TKT-0088",
+    "problem_description": "The application won't start - it reports that the SQL login failed for the service account. This began right after a password rotation.",
+    "log_snippet": "2026-02-11 06:02:50 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-05-22 10:59:19 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-02-28"
+  },
+  {
+    "ticket_id": "TKT-0084",
+    "problem_description": "The application won't start - it reports that the SQL login failed for the service account. This began right after a password rotation.",
+    "log_snippet": "2026-02-12 07:36:26 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-05-27 16:23:04 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2026-04-04"
+  },
+  {
+    "ticket_id": "TKT-0114",
+    "problem_description": "We stopped receiving event updates from ClaimRoute. Investigation shows the incoming webhooks fail our HMAC signature check, so they're discarded.",
+    "log_snippet": "2026-02-16 10:35:23 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-05-11 19:32:25 ERROR webhook.handler - rejecting event evt_15938 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2024-12-10"
+  },
+  {
+    "ticket_id": "TKT-0064",
+    "problem_description": "Our MLLP listener for the lab feed disconnects every few minutes. We see connection reset errors and messages piling up in the outbound queue.",
+    "log_snippet": "2026-01-25 09:20:07 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-02-22 23:27:11 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-05-27 17:45:14 INFO  mllp.listener - reconnecting to 223.0.0.173:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-10-29"
+  },
+  {
+    "ticket_id": "TKT-0032",
+    "problem_description": "We're onboarding a customer to OpenID login and getting an 'invalid redirect URI' error. Auth at the IdP succeeds but the callback is rejected.",
+    "log_snippet": "2026-02-18 03:34:14 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-02-19 04:04:03 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-08-23"
+  },
+  {
+    "ticket_id": "TKT-0129",
+    "problem_description": "An older partner system can't connect to us anymore. We disabled old TLS versions for compliance and now their handshake is rejected.",
+    "log_snippet": "2026-04-14 20:34:33 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-02-13 16:29:17 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-10-05"
+  },
+  {
+    "ticket_id": "TKT-0150",
+    "problem_description": "Generating the census report fails for large sites - it just times out. Same report works for small sites.",
+    "log_snippet": "2026-02-25 23:42:35 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-03-19 06:55:58 WARN  report.engine - result set ~53k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-06-05"
+  },
+  {
+    "ticket_id": "TKT-0030",
+    "problem_description": "New SSO setup for a customer fails right after they authenticate - the browser shows a redirect_uri mismatch error and never returns to the app. This is a fresh OpenID Connect integration.",
+    "log_snippet": "2026-01-15 07:11:35 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-05-25 00:26:28 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-08-26"
+  },
+  {
+    "ticket_id": "TKT-0043",
+    "problem_description": "We're getting HL7 parse failures since LabLink changed their interface. Messages are rejected at the very first segment and nothing downstream gets created.",
+    "log_snippet": "2026-04-12 10:39:44 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-05-22 10:54:43 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-03-15"
+  },
+  {
+    "ticket_id": "TKT-0130",
+    "problem_description": "We can't complete the secure handshake with MedDispense - it looks like there's no common cipher suite between us.",
+    "log_snippet": "2026-02-10 14:41:16 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-03-28 23:21:50 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-05-17"
+  },
+  {
+    "ticket_id": "TKT-0020",
+    "problem_description": "SSO login to PointClickCare fails for Pinecrest Health with a SAML error. Users get bounced back to the login page after authenticating at their identity provider. Worked fine last week.",
+    "log_snippet": "2026-04-18 14:20:21 ERROR saml.consumer - SAML assertion rejected: NotOnOrAfter condition not met (assertion expired)\n2026-01-25 13:16:53 WARN  saml.consumer - IdP timestamp skew detected: 312s ahead of SP clock",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-03-10"
+  },
+  {
+    "ticket_id": "TKT-0038",
+    "problem_description": "New SSO setup for a customer fails right after they authenticate - the browser shows a redirect_uri mismatch error and never returns to the app. This is a fresh OpenID Connect integration.",
+    "log_snippet": "2026-01-27 12:55:32 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-02-26 14:26:03 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-11-06"
+  },
+  {
+    "ticket_id": "TKT-0054",
+    "problem_description": "Some inbound HL7 messages fail validation because a required field is missing. It seems to be only messages from one sending facility.",
+    "log_snippet": "2026-04-26 01:08:47 ERROR HL7Engine - PID-3 (patient identifier list) missing; cannot match resident\n2026-04-24 03:47:04 INFO  HL7Engine - message parked for manual review",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-04-10"
+  },
+  {
+    "ticket_id": "TKT-0134",
+    "problem_description": "We can't complete the secure handshake with LabLink - it looks like there's no common cipher suite between us.",
+    "log_snippet": "2026-02-17 09:23:39 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-04-21 04:30:09 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-12-31"
+  },
+  {
+    "ticket_id": "TKT-0113",
+    "problem_description": "Inbound webhook events are failing authentication. The signature header doesn't match what we compute, so the payloads are dropped.",
+    "log_snippet": "2026-05-24 09:04:24 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-05-13 17:17:52 ERROR webhook.handler - rejecting event evt_26864 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-02-08"
+  },
+  {
+    "ticket_id": "TKT-0075",
+    "problem_description": "Saving an assessment occasionally fails with a deadlock error during busy periods. No data loss but the operation has to be repeated.",
+    "log_snippet": "2026-04-16 07:19:51 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-04-24 11:43:36 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-08-16"
+  },
+  {
+    "ticket_id": "TKT-0071",
+    "problem_description": "We're seeing intermittent 'timeout expired' errors from the database under load. It recovers on its own after a few minutes but recurs at peak times.",
+    "log_snippet": "2026-04-19 03:35:43 ERROR SqlClient - connection pool limit reached (max 100), request queued then timed out after 30s\n2026-05-14 08:46:54 WARN  SqlClient - long-running query holding connection for 48s",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-01-23"
+  },
+  {
+    "ticket_id": "TKT-0034",
+    "problem_description": "OIDC login is broken for one customer only. After the identity provider login, we get an error about the callback URL not being registered.",
+    "log_snippet": "2026-03-18 01:56:27 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-05-28 00:05:14 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2024-11-22"
+  },
+  {
+    "ticket_id": "TKT-0003",
+    "problem_description": "Clinicians report that the app suddenly says their session is invalid mid-charting. They log back in and it happens again 30-40 minutes later. Very disruptive during med pass.",
+    "log_snippet": "2026-05-23 17:16:47 ERROR TokenValidator - exp claim 1716240000 < current time; rejecting bearer token\n2026-02-14 18:25:23 DEBUG RefreshService - refresh_token grant_type returned HTTP 400 invalid_grant",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-03-21"
+  },
+  {
+    "ticket_id": "TKT-0019",
+    "problem_description": "After the customer updated their ADFS server, no one can log in via SSO. The browser shows a SAML response error and we never reach the dashboard.",
+    "log_snippet": "2026-04-28 19:34:01 ERROR Saml2 - InvalidResponse: assertion conditions failed, current time outside NotBefore/NotOnOrAfter window\n2026-01-23 18:42:01 DEBUG Saml2 - SP time 2026-02-11 04:55:29 vs assertion NotOnOrAfter",
+    "root_cause": "The SAML assertion was rejected due to clock skew between the customer's identity provider and the service provider, pushing the assertion outside its valid time window.",
+    "resolution_steps": [
+      "Compare the system clocks on the IdP (ADFS) and the SP; check NTP synchronization on both.",
+      "Confirm the assertion's NotBefore / NotOnOrAfter window against the SP's current time in the logs.",
+      "Have the customer correct NTP / time sync on the IdP host.",
+      "Optionally widen the allowed clock-skew tolerance on the SP as a temporary mitigation.",
+      "Retest SSO login end-to-end and confirm the assertion is accepted."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-11-24"
+  },
+  {
+    "ticket_id": "TKT-0095",
+    "problem_description": "The VitalsSync API is returning 'too many requests' for our batch job. We back off but the job still doesn't complete all records.",
+    "log_snippet": "2026-05-14 14:48:04 WARN  api.client - VitalsSync responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-03-18 16:23:25 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-07-14"
+  },
+  {
+    "ticket_id": "TKT-0029",
+    "problem_description": "MFA prompts are timing out. Users enter their password, wait for the push, and it never arrives. They are stuck at the verification screen.",
+    "log_snippet": "2026-05-11 18:27:19 ERROR MfaService - challenge expired before verification; push provider latency high\n2026-02-16 19:47:06 INFO  MfaService - falling back to denied state",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-01-23"
+  },
+  {
+    "ticket_id": "TKT-0111",
+    "problem_description": "Webhooks from CareBridge HIE are being rejected by our endpoint. They say they're sending them, but our system logs a signature verification failure and ignores the events.",
+    "log_snippet": "2026-01-19 18:22:03 WARN  webhook.verify - HMAC signature mismatch: computed != header X-Signature\n2026-04-19 15:38:56 ERROR webhook.handler - rejecting event evt_80345 as unauthenticated",
+    "root_cause": "Inbound webhook events failed HMAC signature verification because the shared signing secret was out of sync (rotated on the partner side) or the signature was computed over a different payload encoding.",
+    "resolution_steps": [
+      "Confirm the signing secret configured locally matches the partner's current secret.",
+      "Verify the signature is computed over the exact raw request body (no re-serialization) and the same algorithm.",
+      "Re-sync the shared secret if the partner rotated it.",
+      "Have the partner replay a recent event to confirm verification now passes.",
+      "Confirm events resume flowing into the system."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2024-11-09"
+  },
+  {
+    "ticket_id": "TKT-0141",
+    "problem_description": "Some users at Riverside Long-Term Care get a blank screen / error when they open a specific resident's profile. Other residents open fine. It's reproducible for that one record.",
+    "log_snippet": "2026-01-10 23:14:53 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-05-23 09:29:43 ERROR web.render - failed to render page for residentId=9715",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-11-24"
+  },
+  {
+    "ticket_id": "TKT-0006",
+    "problem_description": "Clinicians report that the app suddenly says their session is invalid mid-charting. They log back in and it happens again 30-40 minutes later. Very disruptive during med pass.",
+    "log_snippet": "2026-03-12 02:57:02 WARN  oidc.validate - JWT validation failed: token is expired\n2026-04-16 16:15:17 ERROR oauth.refresh - refresh attempt failed, no valid refresh_token in store\n2026-05-28 17:08:46 INFO  session.mgr - forcing re-auth",
+    "root_cause": "Access tokens were expiring and the silent refresh flow was failing because the stored refresh token was being invalidated (rotation/expiry mismatch with the IdP).",
+    "resolution_steps": [
+      "Confirm the IdP access-token and refresh-token lifetimes and whether refresh-token rotation is enabled.",
+      "Verify the application's refresh logic is sending the latest rotated refresh_token, not a cached one.",
+      "Re-sync the OAuth client configuration (client_id/secret and allowed grant types) with the IdP.",
+      "Clear stale tokens from the session store and have affected users sign in once cleanly.",
+      "Monitor for invalid_grant errors over the next hour to confirm the refresh flow is healthy."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-12-26"
+  },
+  {
+    "ticket_id": "TKT-0146",
+    "problem_description": "A large facility report times out and never finishes for customers with a lot of residents. Smaller customers can run the same report fine.",
+    "log_snippet": "2026-04-26 11:41:42 ERROR report.engine - request exceeded 120s execution timeout while building census report\n2026-04-14 10:44:26 WARN  report.engine - result set ~126k rows loaded into memory",
+    "root_cause": "The report timed out for large customers because it loaded the entire result set at once instead of paginating/streaming, exceeding the execution timeout under high row counts.",
+    "resolution_steps": [
+      "Confirm the timeout correlates with high row counts for large customers.",
+      "Add pagination or streaming so the report processes data in chunks instead of all at once.",
+      "Push aggregation down to the database where possible to reduce rows returned.",
+      "Add appropriate indexes to support the report's queries.",
+      "Re-test on a large dataset and confirm the report completes within the timeout."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-11-21"
+  },
+  {
+    "ticket_id": "TKT-0041",
+    "problem_description": "ADT feed from the hospital stopped posting to resident charts. The integration log shows the HL7 message can't be parsed - something about the MSH header being malformed.",
+    "log_snippet": "2026-02-24 18:42:31 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-03-27 17:30:22 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-02-10"
+  },
+  {
+    "ticket_id": "TKT-0048",
+    "problem_description": "ADT feed from the hospital stopped posting to resident charts. The integration log shows the HL7 message can't be parsed - something about the MSH header being malformed.",
+    "log_snippet": "2026-05-21 05:12:08 ERROR HL7Engine - unable to parse MSH; encoding characters field does not match declared separators\n2026-03-15 16:32:58 WARN  HL7Engine - rejecting ADT^A01 message, ACK AE returned to sender",
+    "root_cause": "The HL7 message was rejected because the MSH segment declared encoding characters/field separators that did not match the actual delimiters used in the message body.",
+    "resolution_steps": [
+      "Pull the raw rejected HL7 message from the error queue and inspect the MSH-1 and MSH-2 fields.",
+      "Confirm the declared field separator and encoding characters match what the message body actually uses.",
+      "Coordinate with the partner to correct the message format, or add a transform to normalize delimiters on inbound.",
+      "Reprocess the messages sitting in the error queue once the format is corrected.",
+      "Verify downstream records are created and send a clean ACK back to the sender."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-03-09"
+  },
+  {
+    "ticket_id": "TKT-0027",
+    "problem_description": "MFA prompts are timing out. Users enter their password, wait for the push, and it never arrives. They are stuck at the verification screen.",
+    "log_snippet": "2026-03-17 03:53:12 WARN  mfa.push - push delivery to device returned status=pending, no ACK after 60s\n2026-01-27 11:11:19 ERROR mfa.flow - second factor timeout, denying authentication",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-08-19"
+  },
+  {
+    "ticket_id": "TKT-0118",
+    "problem_description": "All HTTPS calls to one partner endpoint fail with a certificate expired message. Other partners are fine.",
+    "log_snippet": "2026-05-22 15:10:33 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-02-11 04:52:43 ERROR api.client - SSL handshake aborted with PharmConnect endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-02-21"
+  },
+  {
+    "ticket_id": "TKT-0082",
+    "problem_description": "Certain save operations randomly fail with a database error and the user has to retry. It seems to happen when two people edit related records at the same time.",
+    "log_snippet": "2026-02-23 09:07:03 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-04-12 20:50:39 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-02-22"
+  },
+  {
+    "ticket_id": "TKT-0121",
+    "problem_description": "All HTTPS calls to one partner endpoint fail with a certificate expired message. Other partners are fine.",
+    "log_snippet": "2026-03-25 23:43:41 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-05-19 06:15:17 ERROR api.client - SSL handshake aborted with VitalsSync endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-06-19"
+  },
+  {
+    "ticket_id": "TKT-0026",
+    "problem_description": "MFA prompts are timing out. Users enter their password, wait for the push, and it never arrives. They are stuck at the verification screen.",
+    "log_snippet": "2026-01-27 23:12:20 ERROR MfaService - challenge expired before verification; push provider latency high\n2026-02-25 22:11:12 INFO  MfaService - falling back to denied state",
+    "root_cause": "MFA push challenges were timing out before delivery due to latency/connectivity between the MFA provider and end-user devices, so the second factor was never confirmed.",
+    "resolution_steps": [
+      "Check the MFA provider status page and the connection between the app and the MFA service.",
+      "Verify push notification delivery is not blocked by the customer's mobile device management or firewall.",
+      "Increase the MFA challenge timeout slightly if provider latency is high.",
+      "Provide affected users with backup codes as an interim workaround.",
+      "Confirm push delivery resumes and remove the temporary timeout change once stable."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2026-04-22"
+  },
+  {
+    "ticket_id": "TKT-0139",
+    "problem_description": "A certain page throws an error and won't load for a subset of residents. The page is blank with a generic error message.",
+    "log_snippet": "2026-02-14 01:18:26 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-04-21 20:46:41 ERROR web.render - failed to render page for residentId=7266",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2026-02-03"
+  },
+  {
+    "ticket_id": "TKT-0128",
+    "problem_description": "After a security hardening change, we can no longer connect to EHR-Connect. The handshake fails - it looks like a protocol version problem.",
+    "log_snippet": "2026-03-11 23:55:59 ERROR tls.handshake - no protocol version overlap: peer offered TLSv1.0, we require TLSv1.2+\n2026-05-13 00:19:36 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because the two ends had no overlapping supported protocol version - one side required TLS 1.2+ while the other only offered TLS 1.0/1.1.",
+    "resolution_steps": [
+      "Identify which side requires the newer protocol and which only offers the older one from the handshake log.",
+      "Work with the partner to enable TLS 1.2+ on their endpoint (the correct long-term fix).",
+      "Avoid re-enabling deprecated TLS versions for compliance reasons unless absolutely unavoidable and time-boxed.",
+      "Confirm a protocol version is shared between both ends.",
+      "Retest and confirm the handshake completes."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-10-10"
+  },
+  {
+    "ticket_id": "TKT-0132",
+    "problem_description": "A partner connection fails at the TLS layer with a cipher-related error after we tightened our allowed cipher list.",
+    "log_snippet": "2026-04-17 07:00:16 ERROR tls.handshake - no shared cipher suites; client offered ECDHE-RSA-AES256, server requires different set\n2026-03-19 14:48:17 ERROR tls.handshake - handshake_failure (40)",
+    "root_cause": "The TLS handshake failed because there was no cipher suite common to both ends after the allowed cipher list was tightened on one side.",
+    "resolution_steps": [
+      "Compare the cipher suites offered by the client against those accepted by the server.",
+      "Identify at least one strong, modern cipher both ends support and ensure it is enabled.",
+      "Coordinate the cipher policy with the partner so a secure overlap exists.",
+      "Avoid enabling weak ciphers purely to force a match.",
+      "Retest and confirm a shared cipher is negotiated."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2024-11-12"
+  },
+  {
+    "ticket_id": "TKT-0093",
+    "problem_description": "The ClaimRoute API is returning 'too many requests' for our batch job. We back off but the job still doesn't complete all records.",
+    "log_snippet": "2026-01-22 20:50:03 WARN  api.client - ClaimRoute responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-02-10 11:32:51 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-03-27"
+  },
+  {
+    "ticket_id": "TKT-0067",
+    "problem_description": "The application gets very slow and then throws errors during the morning rush. It looks like the database connections run out - users see timeouts opening resident charts around 8am.",
+    "log_snippet": "2026-05-26 16:40:07 ERROR data.pool - Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool\n2026-03-21 06:57:49 WARN  data.pool - active=100 idle=0 max=100; pool exhausted",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-01-17"
+  },
+  {
+    "ticket_id": "TKT-0079",
+    "problem_description": "We get intermittent 'transaction was deadlocked' errors when staff update care plans simultaneously. Retrying usually works but it's confusing for users.",
+    "log_snippet": "2026-04-12 16:23:15 ERROR sql.tx - Transaction (Process ID 57) was deadlocked on lock resources with another process and has been chosen as the deadlock victim\n2026-03-13 11:14:01 WARN  sql.tx - rolling back transaction, advising retry",
+    "root_cause": "Concurrent transactions updating related rows acquired locks in conflicting order, producing a SQL Server deadlock in which one transaction was chosen as the victim and rolled back.",
+    "resolution_steps": [
+      "Capture the deadlock graph from SQL Server to identify the conflicting statements and lock order.",
+      "Ensure transactions acquire locks in a consistent order and keep transactions short.",
+      "Add appropriate indexes to reduce lock footprint on the hot tables.",
+      "Implement a brief automatic retry on deadlock-victim errors in the app.",
+      "Monitor deadlock frequency after the changes."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-10-10"
+  },
+  {
+    "ticket_id": "TKT-0092",
+    "problem_description": "The RxGateway API is returning 'too many requests' for our batch job. We back off but the job still doesn't complete all records.",
+    "log_snippet": "2026-04-15 14:38:45 WARN  api.client - RxGateway responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-04-11 22:28:22 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-10-28"
+  },
+  {
+    "ticket_id": "TKT-0137",
+    "problem_description": "A certain page throws an error and won't load for a subset of residents. The page is blank with a generic error message.",
+    "log_snippet": "2026-04-11 02:57:32 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-04-24 14:08:32 ERROR web.render - failed to render page for residentId=1945",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2026-02-17"
+  },
+  {
+    "ticket_id": "TKT-0120",
+    "problem_description": "All HTTPS calls to one partner endpoint fail with a certificate expired message. Other partners are fine.",
+    "log_snippet": "2026-04-26 06:35:20 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-04-27 12:20:11 ERROR api.client - SSL handshake aborted with MedDispense endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2025-10-17"
+  },
+  {
+    "ticket_id": "TKT-0098",
+    "problem_description": "Partner API calls to VitalsSync are getting rate limited. Most calls during the bulk export fail with HTTP 429 and we end up missing data.",
+    "log_snippet": "2026-03-19 02:35:34 WARN  api.client - VitalsSync responded HTTP 429 Too Many Requests (Retry-After: 30)\n2026-02-21 05:45:45 ERROR sync.batch - 142 of 800 records failed after exhausting retries",
+    "root_cause": "The partner API was rate-limiting our batch job (HTTP 429) because requests were sent faster than the partner's allowed rate and the client wasn't honoring Retry-After/backoff correctly.",
+    "resolution_steps": [
+      "Confirm the partner's documented rate limit and whether Retry-After is being respected by the client.",
+      "Add exponential backoff with jitter and honor the Retry-After header on 429 responses.",
+      "Throttle the batch job's concurrency to stay under the partner's limit.",
+      "Re-run the failed records once throttling is in place.",
+      "Monitor the next nightly sync for completeness."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2026-04-05"
+  },
+  {
+    "ticket_id": "TKT-0073",
+    "problem_description": "Reports and chart loads start failing with connection timeouts when many users are on at once. The SQL Server itself looks healthy, but the app can't get a connection.",
+    "log_snippet": "2026-03-15 11:01:23 ERROR data.pool - Timeout expired. The timeout period elapsed prior to obtaining a connection from the pool\n2026-04-16 06:21:49 WARN  data.pool - active=100 idle=0 max=100; pool exhausted",
+    "root_cause": "The connection pool was exhausted under peak load because connections were not being released promptly (pool size too small and/or long-running queries holding connections).",
+    "resolution_steps": [
+      "Confirm from the logs that the pool is hitting its max size and requests are queuing.",
+      "Identify long-running or non-disposed queries that hold connections open.",
+      "Fix connection leaks (ensure connections are closed/disposed) and tune slow queries.",
+      "Increase the max pool size as an interim measure if the database can support it.",
+      "Re-test under peak-like load and confirm timeouts stop."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2025-10-11"
+  },
+  {
+    "ticket_id": "TKT-0083",
+    "problem_description": "Database connection is refused with a login error. The DB is up and other apps can reach it, but our service account is being rejected.",
+    "log_snippet": "2026-05-28 17:01:40 ERROR data.conn - Login failed for user 'svc_pcc' (Error 18456, State 8: password mismatch)\n2026-03-23 07:45:09 FATAL app.startup - cannot establish database connection, aborting",
+    "root_cause": "The application's SQL Server service account credentials were out of date (password rotated or account locked), so authentication to the database failed.",
+    "resolution_steps": [
+      "Confirm the SQL error state (18456 State 8 indicates a password mismatch) to distinguish from a missing login.",
+      "Verify the service account password in the app's connection string / secret store matches the current SQL login.",
+      "Reset/realign the service account password and confirm the account is not locked or disabled.",
+      "Restart the application and confirm it connects.",
+      "Document the credential in the secret manager so the next rotation updates both sides."
+    ],
+    "category": "SQL/Database",
+    "resolved_date": "2024-11-02"
+  },
+  {
+    "ticket_id": "TKT-0142",
+    "problem_description": "Some users at Sunrise Senior Living get a blank screen / error when they open a specific resident's profile. Other residents open fine. It's reproducible for that one record.",
+    "log_snippet": "2026-03-16 14:22:09 ERROR web.render - NullReferenceException at CarePlanView.Render(), object reference not set\n2026-01-23 23:48:07 ERROR web.render - failed to render page for residentId=1256",
+    "root_cause": "A null-reference error occurred when rendering the page for records that were missing an optional field the code assumed was always present.",
+    "resolution_steps": [
+      "Reproduce with one of the affected resident records and capture the stack trace.",
+      "Identify the field the rendering code dereferences without a null check.",
+      "Add a null/empty guard so the page renders gracefully when the optional field is absent.",
+      "Backfill or correct the data where appropriate.",
+      "Deploy the fix and confirm the affected records now load."
+    ],
+    "category": "General Bug",
+    "resolved_date": "2025-07-05"
+  },
+  {
+    "ticket_id": "TKT-0062",
+    "problem_description": "The HL7 connection to LabLink keeps dropping. Messages queue up and then a batch fails when the link goes down. The interface reconnects but we lose throughput.",
+    "log_snippet": "2026-05-11 04:10:48 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-04-23 21:05:17 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-04-18 15:38:28 INFO  mllp.listener - reconnecting to 65.0.0.195:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2026-04-09"
+  },
+  {
+    "ticket_id": "TKT-0102",
+    "problem_description": "The MedDispense integration is throwing 500 Internal Server Error on roughly half of requests. Retrying sometimes works, suggesting it's on their side.",
+    "log_snippet": "2026-01-13 16:58:55 ERROR api.client - MedDispense returned HTTP 500 Internal Server Error for POST /v2/results\n2026-02-15 16:09:19 INFO  api.client - request payload validated locally OK, error appears upstream",
+    "root_cause": "The failures were upstream server errors (HTTP 500) on the partner's endpoint; our request payloads were valid, so the fault was on the partner side rather than in our integration.",
+    "resolution_steps": [
+      "Confirm our outbound payloads validate against the partner's schema (rule out a malformed request).",
+      "Correlate the 500s with a timestamp/request-id to share with the partner's support team.",
+      "Open a ticket with the partner including the failing request-ids and response bodies.",
+      "Add retries with backoff so transient upstream 500s self-heal where safe to retry.",
+      "Confirm sync completeness once the partner resolves the upstream issue."
+    ],
+    "category": "API/Partner Integration",
+    "resolved_date": "2025-09-27"
+  },
+  {
+    "ticket_id": "TKT-0053",
+    "problem_description": "HL7 results from CareBridge HIE are being accepted but allergy information isn't showing up on resident charts. The integration log mentions a missing required field in the AL1 segment.",
+    "log_snippet": "2026-05-10 04:50:57 ERROR HL7Engine - PID-3 (patient identifier list) missing; cannot match resident\n2026-02-27 08:54:09 INFO  HL7Engine - message parked for manual review",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-04-28"
+  },
+  {
+    "ticket_id": "TKT-0063",
+    "problem_description": "Our MLLP listener for the lab feed disconnects every few minutes. We see connection reset errors and messages piling up in the outbound queue.",
+    "log_snippet": "2026-05-25 13:07:18 ERROR mllp.listener - connection reset by peer (ECONNRESET)\n2026-01-17 16:42:19 WARN  mllp.listener - no ACK received within 30s, retrying\n2026-01-16 12:38:03 INFO  mllp.listener - reconnecting to 87.0.0.244:2575",
+    "root_cause": "The MLLP/TCP connection to the partner was being reset repeatedly (idle timeout or network device closing the socket), causing missed ACKs and queued messages.",
+    "resolution_steps": [
+      "Check for a firewall or load balancer idle-timeout closing the MLLP socket between messages.",
+      "Enable TCP keep-alive / MLLP heartbeat so the connection isn't seen as idle.",
+      "Confirm both ends agree on the MLLP framing and ACK timeout values.",
+      "Coordinate with the partner's network team on any device resetting long-lived connections.",
+      "Monitor the connection for sustained stability and confirm queued messages drain."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-06-05"
+  },
+  {
+    "ticket_id": "TKT-0123",
+    "problem_description": "Integration calls are failing with an SSL certificate error. It looks like the remote certificate is no longer valid.",
+    "log_snippet": "2026-02-19 11:49:51 ERROR tls.handshake - certificate verify failed: certificate has expired\n2026-01-21 01:18:45 ERROR api.client - SSL handshake aborted with ClaimRoute endpoint",
+    "root_cause": "The TLS handshake failed because the partner's server certificate had expired, so our client correctly refused to establish the connection.",
+    "resolution_steps": [
+      "Inspect the remote certificate's validity dates to confirm expiry.",
+      "Notify the partner that their server certificate has expired and needs renewal.",
+      "Do NOT disable certificate validation as a workaround - it defeats the security control.",
+      "Once the partner renews, confirm the new certificate chain is trusted.",
+      "Retest the handshake and confirm calls succeed."
+    ],
+    "category": "TLS/SSL",
+    "resolved_date": "2026-01-27"
+  },
+  {
+    "ticket_id": "TKT-0031",
+    "problem_description": "New SSO setup for a customer fails right after they authenticate - the browser shows a redirect_uri mismatch error and never returns to the app. This is a fresh OpenID Connect integration.",
+    "log_snippet": "2026-03-24 07:18:45 ERROR oidc.callback - redirect_uri mismatch: received https://app.example.com/cb not in registered list\n2026-03-28 02:43:14 WARN  oidc.client - rejecting authorization code exchange",
+    "root_cause": "The OpenID Connect callback failed because the redirect_uri sent by the app was not in the list of registered redirect URIs at the identity provider.",
+    "resolution_steps": [
+      "Capture the exact redirect_uri the app is sending from the error log.",
+      "Compare it character-for-character against the redirect URIs registered at the IdP (watch trailing slashes and http vs https).",
+      "Register the correct redirect_uri at the IdP or correct the value in the app config.",
+      "Re-run the authorization code flow for the affected customer.",
+      "Confirm the callback succeeds and the user reaches the dashboard."
+    ],
+    "category": "SSO/Auth",
+    "resolved_date": "2025-05-22"
+  },
+  {
+    "ticket_id": "TKT-0049",
+    "problem_description": "Some inbound HL7 messages fail validation because a required field is missing. It seems to be only messages from one sending facility.",
+    "log_snippet": "2026-04-10 11:05:50 ERROR HL7Engine - PID-3 (patient identifier list) missing; cannot match resident\n2026-04-21 08:34:07 INFO  HL7Engine - message parked for manual review",
+    "root_cause": "Messages from one sending facility omitted a required field (e.g. AL1-3 allergen code or PID-3 patient identifier), so the message passed parsing but failed content validation and was not posted.",
+    "resolution_steps": [
+      "Identify the specific required field flagged in the validation error.",
+      "Confirm with the sending facility whether that field is expected to be populated in their feed.",
+      "Either request the sender include the field, or relax/transform the validation rule if the field is genuinely optional for this feed.",
+      "Reprocess parked messages after the rule or feed is corrected.",
+      "Confirm the data now posts to the correct resident record."
+    ],
+    "category": "HL7 Integration",
+    "resolved_date": "2025-11-26"
+  }
+]
